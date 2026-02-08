@@ -228,6 +228,43 @@ input:focus {
     color: var(--error);
 }
 
+/* Translation Control Buttons */
+.translation-controls {
+    display: flex;
+    gap: 10px;
+    margin-top: 16px;
+}
+
+.btn-control {
+    flex: 1;
+    padding: 12px 16px;
+    border: none;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.btn-control:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+}
+
+.btn-control:active {
+    transform: translateY(0);
+}
+
+.btn-control-secondary {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+}
+
+.btn-control-secondary:hover {
+    background: var(--border);
+}
+
 /* Progress Section */
 .progress-section {
     margin-top: 24px;

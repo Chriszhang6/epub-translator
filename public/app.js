@@ -12,6 +12,9 @@ const progressSection = document.getElementById('progressSection');
 const progressFill = document.getElementById('progressFill');
 const progressMessage = document.getElementById('progressMessage');
 const progressInfo = document.getElementById('progressInfo');
+const translationControls = document.getElementById('translationControls');
+const pauseBtn = document.getElementById('pauseBtn');
+const partialDownloadBtn = document.getElementById('partialDownloadBtn');
 const downloadSection = document.getElementById('downloadSection');
 const downloadBtn = document.getElementById('downloadBtn');
 const errorSection = document.getElementById('errorSection');
@@ -24,6 +27,11 @@ let epubData = null;
 let translatedChapters = {};
 let totalChunks = 0;
 let currentChunk = 0;
+let allChunks = [];
+let chapterChunks = {};
+let isPaused = false;
+let isTranslating = false;
+let pauseResolver = null; // 用于暂停时等待恢复
 
 // ==================== 初始化 ====================
 
@@ -81,7 +89,19 @@ function setupEventListeners() {
     removeFileBtn.addEventListener('click', clearFile);
 
     // 翻译按钮
-    translateBtn.addEventListener('click', startTranslation);
+    translateBtn.addEventListener('click', () => {
+        if (isTranslating && isPaused) {
+            resumeTranslation();
+        } else {
+            startTranslation();
+        }
+    });
+
+    // 暂停/继续按钮
+    pauseBtn.addEventListener('click', togglePause);
+
+    // 部分下载按钮
+    partialDownloadBtn.addEventListener('click', downloadPartialTranslation);
 }
 
 // ==================== 文件处理 ====================
@@ -102,6 +122,9 @@ function handleFileSelect(file) {
 
     selectedFile = file;
 
+    // 重置翻译状态
+    resetTranslationState();
+
     // 更新 UI
     uploadArea.classList.add('hidden');
     fileInfo.classList.remove('hidden');
@@ -115,7 +138,27 @@ function clearFile() {
     fileInput.value = '';
     uploadArea.classList.remove('hidden');
     fileInfo.classList.add('hidden');
+
+    resetTranslationState();
     updateTranslateButton();
+}
+
+function resetTranslationState() {
+    epubData = null;
+    translatedChapters = {};
+    totalChunks = 0;
+    currentChunk = 0;
+    allChunks = [];
+    chapterChunks = {};
+    isPaused = false;
+    isTranslating = false;
+    pauseResolver = null;
+
+    // 隐藏进度相关 UI
+    progressSection.classList.add('hidden');
+    translationControls.classList.add('hidden');
+    downloadSection.classList.add('hidden');
+    hideError();
 }
 
 function formatFileSize(bytes) {
@@ -127,65 +170,177 @@ function formatFileSize(bytes) {
 function updateTranslateButton() {
     const hasKey = apiKeyInput.value.trim().length > 0;
     const hasFile = selectedFile !== null;
-    translateBtn.disabled = !(hasKey && hasFile);
+
+    if (isTranslating && isPaused) {
+        translateBtn.disabled = false;
+        translateBtn.textContent = '▶️ 继续翻译';
+    } else if (isTranslating) {
+        translateBtn.disabled = true;
+        translateBtn.textContent = '翻译中...';
+    } else {
+        translateBtn.disabled = !(hasKey && hasFile);
+        translateBtn.textContent = '开始翻译';
+    }
+}
+
+// ==================== 暂停/继续控制 ====================
+
+function togglePause() {
+    if (isPaused) {
+        resumeTranslation();
+    } else {
+        pauseTranslation();
+    }
+}
+
+function pauseTranslation() {
+    isPaused = true;
+    pauseBtn.textContent = '▶️ 继续翻译';
+    progressMessage.textContent = `已暂停 (${currentChunk}/${totalChunks})`;
+    progressInfo.textContent = '点击"继续翻译"恢复';
+
+    updateTranslateButton();
+}
+
+function resumeTranslation() {
+    isPaused = false;
+    pauseBtn.textContent = '⏸️ 暂停翻译';
+    progressMessage.textContent = `翻译中: ${currentChunk}/${totalChunks}`;
+    progressInfo.textContent = '点击"暂停翻译"可以随时暂停';
+
+    updateTranslateButton();
+
+    // 如果有等待中的 resolver，唤醒它
+    if (pauseResolver) {
+        pauseResolver();
+        pauseResolver = null;
+    }
+}
+
+// 检查是否暂停的辅助函数
+async function checkPaused() {
+    if (isPaused) {
+        // 创建一个 Promise 来等待恢复
+        await new Promise(resolve => {
+            pauseResolver = resolve;
+        });
+    }
+}
+
+// ==================== 部分下载 ====================
+
+async function downloadPartialTranslation() {
+    const translatedCount = Object.keys(translatedChapters).length;
+
+    if (!epubData || translatedCount === 0) {
+        showError('还没有翻译任何内容');
+        return;
+    }
+
+    try {
+        updateProgress(
+            10 + Math.floor((currentChunk / totalChunks) * 85),
+            `生成部分翻译...`
+        );
+
+        const partialEpub = await createTranslatedEpub(epubData, translatedChapters);
+
+        const url = URL.createObjectURL(new Blob([partialEpub], { type: 'application/epub+zip' }));
+        const baseName = selectedFile.name.replace('.epub', '');
+        const filename = `${baseName}_partial_${currentChunk}of${totalChunks}.epub`;
+
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(url);
+
+        showToast(`已保存 ${translatedCount} 个章节的翻译`);
+    } catch (error) {
+        console.error('Partial download error:', error);
+        showError(`保存失败: ${error.message}`);
+    }
 }
 
 // ==================== 翻译流程 ====================
 
 async function startTranslation() {
-    // 重置状态
-    hideError();
-    translatedChapters = {};
-    currentChunk = 0;
+    // 如果是继续翻译，不需要重新初始化
+    if (!isTranslating) {
+        // 首次开始翻译
+        hideError();
+        translatedChapters = {};
+        currentChunk = 0;
+        isPaused = false;
+        isTranslating = true;
 
-    // 禁用按钮
-    translateBtn.disabled = true;
-    translateBtn.textContent = '准备中...';
+        // 禁用按钮
+        translateBtn.disabled = true;
+        translateBtn.textContent = '准备中...';
 
-    // 显示进度
-    progressSection.classList.remove('hidden');
-    downloadSection.classList.add('hidden');
+        // 显示进度
+        progressSection.classList.remove('hidden');
+        translationControls.classList.remove('hidden');
+        downloadSection.classList.add('hidden');
 
+        try {
+            // 初始化模型
+            updateProgress(0, '获取可用模型...');
+            await window.initializeGemmaModels();
+            window.resetModelRotation();
+            window.resetRateLimiter();
+
+            // 读取 EPUB
+            updateProgress(5, '读取 EPUB 文件...');
+            const arrayBuffer = await selectedFile.arrayBuffer();
+            epubData = await processEpub(arrayBuffer);
+
+            updateProgress(10, `找到 ${epubData.chapters.length} 个章节，开始翻译...`);
+
+            // 分块
+            allChunks = [];
+            for (const chapter of epubData.chapters) {
+                const chunks = smartChunking([chapter]);
+                for (const chunk of chunks) {
+                    allChunks.push({ chapter: chapter, chunk: chunk });
+                }
+            }
+
+            totalChunks = allChunks.length;
+
+            // 按章节分组
+            chapterChunks = {};
+            for (const item of allChunks) {
+                if (!chapterChunks[item.chapter.id]) {
+                    chapterChunks[item.chapter.id] = [];
+                }
+                chapterChunks[item.chapter.id].push(item.chunk);
+            }
+
+            // 更新 UI 状态
+            isTranslating = true;
+            updateTranslateButton();
+            pauseBtn.textContent = '⏸️ 暂停翻译';
+
+        } catch (error) {
+            console.error('Initialization error:', error);
+            showError(`初始化失败: ${error.message}`);
+            resetTranslationState();
+            updateTranslateButton();
+            return;
+        }
+    }
+
+    // 翻译所有章节
     try {
-        // 初始化模型
-        updateProgress(0, '获取可用模型...');
-        await window.initializeGemmaModels();
-        window.resetModelRotation();
-        window.resetRateLimiter();
-
-        // 读取 EPUB
-        updateProgress(5, '读取 EPUB 文件...');
-        const arrayBuffer = await selectedFile.arrayBuffer();
-        epubData = await processEpub(arrayBuffer);
-
-        updateProgress(10, `找到 ${epubData.chapters.length} 个章节，开始翻译...`);
-
-        // 分块
-        const allChunks = [];
-        for (const chapter of epubData.chapters) {
-            const chunks = smartChunking([chapter]);
-            for (const chunk of chunks) {
-                allChunks.push({ chapter: chapter, chunk: chunk });
-            }
-        }
-
-        totalChunks = allChunks.length;
-
-        // 按章节分组
-        const chapterChunks = {};
-        for (const item of allChunks) {
-            if (!chapterChunks[item.chapter.id]) {
-                chapterChunks[item.chapter.id] = [];
-            }
-            chapterChunks[item.chapter.id].push(item.chunk);
-        }
-
-        // 翻译所有章节
         for (const chapter of epubData.chapters) {
             const chunks = chapterChunks[chapter.id] || [];
             const translatedParts = [];
 
             for (let j = 0; j < chunks.length; j++) {
+                // 检查是否暂停
+                await checkPaused();
+
                 currentChunk++;
                 const progress = 10 + Math.floor((currentChunk / totalChunks) * 85);
                 updateProgress(
@@ -193,9 +348,15 @@ async function startTranslation() {
                     `翻译中: ${currentChunk}/${totalChunks} (${chapter.title || chapter.id})`
                 );
 
-                const translated = await translateChunk(chunks[j]);
-                if (translated && translated.trim().length > 0) {
-                    translatedParts.push(translated);
+                try {
+                    const translated = await translateChunk(chunks[j]);
+                    if (translated && translated.trim().length > 0) {
+                        translatedParts.push(translated);
+                    }
+                } catch (chunkError) {
+                    console.error(`Chunk translation error:`, chunkError);
+                    // 单个 chunk 失败不中断整体翻译
+                    progressInfo.textContent = `警告: 部分 chunk 翻译失败，继续...`;
                 }
             }
 
@@ -203,6 +364,10 @@ async function startTranslation() {
                 ? translatedParts.join('\n\n')
                 : chapter.content;
         }
+
+        // 翻译完成
+        isTranslating = false;
+        translationControls.classList.add('hidden');
 
         // 生成 EPUB
         updateProgress(95, '生成翻译后的 EPUB...');
@@ -215,6 +380,8 @@ async function startTranslation() {
 
     } catch (error) {
         console.error('Translation error:', error);
+        isTranslating = false;
+        translationControls.classList.add('hidden');
 
         // 保存部分翻译
         const translatedCount = Object.keys(translatedChapters).length;
@@ -237,6 +404,7 @@ async function startTranslation() {
             showError(`翻译失败: ${error.message}`);
         }
     } finally {
+        isTranslating = false;
         translateBtn.disabled = false;
         translateBtn.textContent = '开始翻译';
         updateTranslateButton();
