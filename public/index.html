@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EPUB 翻译工具</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📚</text></svg>">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>📚 EPUB 翻译工具</h1>
+            <p class="subtitle">将英文 EPUB 电子书翻译成简体中文</p>
+        </header>
+
+        <main>
+            <!-- API Key 输入 -->
+            <div class="card">
+                <h2>1. 输入 Google AI API Key</h2>
+                <div class="input-group">
+                    <input
+                        type="password"
+                        id="apiKeyInput"
+                        placeholder="粘贴你的 Google AI API Key"
+                        autocomplete="off"
+                    >
+                    <button id="saveKeyBtn" class="btn-secondary">保存</button>
+                </div>
+                <p class="hint">
+                    还没有 API Key？
+                    <a href="https://ai.google.dev/" target="_blank">点击获取</a>
+                    （免费额度）
+                </p>
+            </div>
+
+            <!-- 文件上传 -->
+            <div class="card">
+                <h2>2. 上传 EPUB 文件</h2>
+                <div id="uploadArea" class="upload-area">
+                    <input type="file" id="fileInput" accept=".epub" hidden>
+                    <div class="upload-content">
+                        <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                            <polyline points="17 8 12 3 7 8"/>
+                            <line x1="12" y1="3" x2="12" y2="15"/>
+                        </svg>
+                        <p>点击选择或拖拽 EPUB 文件到此处</p>
+                        <p class="hint">最大支持 20MB</p>
+                    </div>
+                </div>
+                <div id="fileInfo" class="file-info hidden">
+                    <span class="file-name"></span>
+                    <button id="removeFileBtn" class="btn-text">✕</button>
+                </div>
+            </div>
+
+            <!-- 翻译按钮 -->
+            <button id="translateBtn" class="btn-primary" disabled>
+                开始翻译
+            </button>
+
+            <!-- 进度显示 -->
+            <div id="progressSection" class="progress-section hidden">
+                <div class="progress-bar">
+                    <div id="progressFill" class="progress-fill"></div>
+                </div>
+                <p id="progressMessage" class="progress-message"></p>
+                <p id="progressInfo" class="progress-info"></p>
+            </div>
+
+            <!-- 下载按钮 -->
+            <div id="downloadSection" class="download-section hidden">
+                <a id="downloadBtn" class="btn-success">
+                    ⬇️ 下载翻译后的 EPUB
+                </a>
+            </div>
+
+            <!-- 错误信息 -->
+            <div id="errorSection" class="error-section hidden">
+                <p id="errorMessage"></p>
+            </div>
+        </main>
+
+        <footer>
+            <p>使用 Google AI 免费翻译 | 支持大文件翻译，自动重试</p>
+        </footer>
+    </div>
+
+    <!-- JSZip 库 -->
+    <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+    <script src="epub-processor.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
