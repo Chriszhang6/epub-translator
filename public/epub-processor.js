@@ -98,7 +98,7 @@ class RateLimiter {
             return Math.max(0, oldestToken + 60000 + 100 - Date.now());
         }
 
-        return 1000;
+        return 0;
     }
 
     async waitUntilAllowed(estimatedTokens) {
@@ -209,7 +209,7 @@ window.initializeGemmaModels = async function() {
 // ==================== 智能分块 ====================
 
 function smartChunking(chapters, maxTokens = 8000) {
-    const safeMaxTokens = Math.floor(maxTokens * 0.75);
+    const safeMaxTokens = Math.floor(maxTokens * 0.92);
     const chunks = [];
 
     for (const chapter of chapters) {
@@ -316,7 +316,6 @@ async function translateChunkWithGoogleAI(_chunk, combinedText) {
     }
 
     const estimatedTokens = estimateTokens(combinedText);
-    await rateLimiter.waitUntilAllowed(estimatedTokens);
 
     const numModels = FREE_MODELS.length;
     let attempt = 0;
